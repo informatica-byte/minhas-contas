@@ -625,8 +625,8 @@
       }
     }
 
-    const needsMigration = !selectedData?.['2027'];
     window.useData(selectedData || {});
+    const needsMigration = window.needsMigration;
     localStorage.setItem(userStorageKey, JSON.stringify(window.allData));
     window.render();
 
@@ -859,17 +859,39 @@ window.normalizeData = function(source = {}) {
   const legacy = !source['2026'] && MONTHS.some(month => month in source);
   const year2026 = normalizeYear(legacy ? source : source['2026']);
   const year2027 = source['2027'] ? normalizeYear(source['2027']) : null;
-  return { '2026': year2026, '2027': year2027 || copyYear(year2026, 2027) };
+  const replaceOldCopy = year2027 && isOldYearCopy(year2026, year2027);
+  window.needsMigration = !year2027 || Boolean(replaceOldCopy);
+  return { '2026': year2026, '2027': !year2027 || replaceOldCopy ? copyYear(year2026, 2027) : year2027 };
 };
+
+function dueDateForMonth(date, year, index) {
+  if (!date) return '';
+  const day = Math.min(Number(date.slice(-2)), new Date(year, index + 1, 0).getDate());
+  return `${year}-${String(index + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function isOldYearCopy(year2026, year2027) {
+  return MONTHS.every((month, index) => {
+    const oldItems = year2026[month].contas;
+    const copiedItems = year2027[month].contas;
+    return year2026[month].renda === year2027[month].renda &&
+      oldItems.length === copiedItems.length &&
+      oldItems.every((item, i) => {
+        const copy = copiedItems[i];
+        return copy.desc === item.desc && copy.valor === item.valor &&
+          copy.status === 'pendente' && copy.venc === dueDateForMonth(item.venc, 2027, index);
+      });
+  });
+}
 
 function copyYear(source, year) {
   const copied = {};
   MONTHS.forEach((month, index) => {
     copied[month] = {
       renda: source[month].renda,
-      contas: source[month].contas.map(item => ({
+      contas: source.DEZEMBRO.contas.map(item => ({
         ...item, id: uid(), status: 'pendente',
-        venc: item.venc ? `${year}-${String(index + 1).padStart(2, '0')}-${String(Math.min(Number(item.venc.slice(-2)), new Date(year, index + 1, 0).getDate())).padStart(2, '0')}` : ''
+        venc: dueDateForMonth(item.venc, year, index)
       }))
     };
   });
