@@ -4,8 +4,8 @@
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0f0f0f">
-<meta name="description" content="Painel pessoal para organizar contas, vencimentos, pagamentos e saldo mensal em 2026.">
-<title>Contas 2026 · Painel financeiro</title>
+<meta name="description" content="Painel pessoal para organizar contas, vencimentos, pagamentos e saldo mensal em 2026 e 2027.">
+<title>Minhas Contas · Painel financeiro</title>
 <script>
   (() => {
     const savedTheme = localStorage.getItem('contas2026-theme');
@@ -377,6 +377,8 @@
   .user-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .logout-btn { border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--text2); cursor: pointer; padding-left: 9px; }
   .logout-btn:hover { color: var(--red); }
+  .year-control { padding: 8px 16px; }
+  .year-control select { width: 100%; padding: 10px; background: var(--surface2); color: var(--text); border: 1px solid var(--border2); border-radius: 8px; }
 
   /* ---------------- QUERIES DE RESPONSIVIDADE (MOBILE FIRST / ADAPTATIVO) ---------------- */
   @media (min-width: 769px) {
@@ -408,6 +410,8 @@
     aside::-webkit-scrollbar { display: none; }
     .aside-label { display: none; }
     .sidebar-menu { flex-direction: row; width: auto; }
+    .year-control { flex: 0 0 105px; padding: 5px 8px; }
+    .year-control label { display: none; }
     
     .month-btn { padding: 14px 18px; width: auto; display: inline-flex; gap: 8px; border-bottom: 2px solid transparent; border-right: none; }
     .month-btn.active { border-bottom: 2px solid var(--accent); border-right: none; background: transparent; }
@@ -621,13 +625,14 @@
       }
     }
 
-    window.data = window.normalizeData(selectedData || {});
-    localStorage.setItem(userStorageKey, JSON.stringify(window.data));
+    const needsMigration = !selectedData?.['2027'];
+    window.useData(selectedData || {});
+    localStorage.setItem(userStorageKey, JSON.stringify(window.allData));
     window.render();
 
     try {
       const snapshot = await get(activeDataRef);
-      if (!snapshot.exists()) await set(activeDataRef, window.data);
+      if (!snapshot.exists() || needsMigration) await set(activeDataRef, window.allData);
     } catch (error) {
       console.warn('Os dados seguem disponíveis localmente até as regras serem configuradas.', error);
       window.setSyncState?.('error', 'Salvo neste dispositivo');
@@ -636,8 +641,8 @@
     unsubscribeData?.();
     unsubscribeData = onValue(activeDataRef, (snapshot) => {
       if (!snapshot.exists()) return;
-      window.data = window.normalizeData(snapshot.val());
-      localStorage.setItem(userStorageKey, JSON.stringify(window.data));
+      window.useData(snapshot.val());
+      localStorage.setItem(userStorageKey, JSON.stringify(window.allData));
       window.render();
       window.setSyncState?.('online', 'Sincronizado');
     }, (error) => {
@@ -673,7 +678,7 @@
 <section class="auth-gate" id="auth-gate" aria-label="Acesso ao Contas 2026">
   <div class="auth-shell">
     <div class="auth-brand">
-      <div class="auth-logo">Contas <span>2026</span></div>
+      <div class="auth-logo">Minhas <span>Contas</span></div>
       <div class="auth-copy">
         <h1>Suas contas,<br><span>só suas.</span></h1>
         <p>Acompanhe vencimentos, pagamentos e seu saldo em um espaço pessoal, sincronizado e protegido pelo seu acesso.</p>
@@ -730,7 +735,7 @@
 </section>
 
 <header class="protected-area">
-  <div class="logo">Contas <span>2026 · seu painel financeiro</span></div>
+  <div class="logo">Contas <span>· seu painel financeiro</span></div>
   <div class="header-right">
     <div class="sync-pill" id="sync-pill" title="Estado da sincronização"><span class="sync-dot"></span><span class="sync-text" id="sync-text">Conectando…</span></div>
     <div class="user-pill" title="Conta conectada"><i class="fas fa-circle-user"></i><span class="user-email" id="user-email"></span><button class="logout-btn" type="button" onclick="logout()" aria-label="Sair da conta" title="Sair"><i class="fas fa-right-from-bracket"></i></button></div>
@@ -744,6 +749,7 @@
 
 <div class="app protected-area">
   <aside>
+    <div class="year-control"><label for="year-select">Ano</label><select id="year-select" onchange="changeYear(this.value)"><option value="2026">2026</option><option value="2027">2027</option></select></div>
     <div class="sidebar-menu" id="sidebar-months"></div>
     <button class="month-btn" type="button" onclick="showAnnual()" id="btn-annual"><i class="fas fa-chart-pie" style="margin-right:8px;"></i> Anual</button>
   </aside>
@@ -825,13 +831,13 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
-const APP_YEAR = 2026;
+let APP_YEAR = 2027;
 const MONTHS = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 const MONTH_SHORT = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
 
 function uid() { return Math.random().toString(36).slice(2,10) + Date.now().toString(36); }
 
-window.normalizeData = function(source = {}) {
+function normalizeYear(source = {}) {
   const normalized = {};
   MONTHS.forEach(month => {
     const entry = source?.[month] || {};
@@ -847,7 +853,34 @@ window.normalizeData = function(source = {}) {
     };
   });
   return normalized;
+}
+
+window.normalizeData = function(source = {}) {
+  const legacy = !source['2026'] && MONTHS.some(month => month in source);
+  const year2026 = normalizeYear(legacy ? source : source['2026']);
+  const year2027 = source['2027'] ? normalizeYear(source['2027']) : null;
+  return { '2026': year2026, '2027': year2027 || copyYear(year2026, 2027) };
 };
+
+function copyYear(source, year) {
+  const copied = {};
+  MONTHS.forEach((month, index) => {
+    copied[month] = {
+      renda: source[month].renda,
+      contas: source[month].contas.map(item => ({
+        ...item, id: uid(), status: 'pendente',
+        venc: item.venc ? `${year}-${String(index + 1).padStart(2, '0')}-${String(Math.min(Number(item.venc.slice(-2)), new Date(year, index + 1, 0).getDate())).padStart(2, '0')}` : ''
+      }))
+    };
+  });
+  return copied;
+}
+
+function useData(source) {
+  window.allData = window.normalizeData(source);
+  window.data = window.allData[String(APP_YEAR)];
+}
+window.useData = useData;
 
 let localData = {};
 try {
@@ -855,7 +888,7 @@ try {
 } catch (error) {
   console.warn('Backup local inválido; iniciando uma base vazia.', error);
 }
-window.data = window.normalizeData(localData);
+useData(localData);
 window.currentUserId = null;
 
 let currentMonth = new Date().getFullYear() === APP_YEAR ? MONTHS[new Date().getMonth()] : MONTHS[0];
@@ -869,8 +902,8 @@ let modalTrigger = null;
 
 function save() {
   const storageKey = window.currentUserId ? `contas2026:${window.currentUserId}` : 'contas2026';
-  localStorage.setItem(storageKey, JSON.stringify(window.data));
-  if (window.saveToCloud) window.saveToCloud(window.data).catch(() => {});
+  localStorage.setItem(storageKey, JSON.stringify(window.allData));
+  if (window.saveToCloud) window.saveToCloud(window.allData).catch(() => {});
   else setSyncState('error', 'Salvo localmente');
 }
 
@@ -965,9 +998,21 @@ function setSearch(value) {
 }
 
 window.render = function() {
+  document.getElementById('year-select').value = String(APP_YEAR);
   renderSidebar();
   if (viewMode === 'annual') renderAnnual();
   else renderMonth(currentMonth);
+}
+
+function changeYear(year) {
+  if (!['2026', '2027'].includes(String(year))) return;
+  APP_YEAR = Number(year);
+  window.data = window.allData[String(APP_YEAR)];
+  currentMonth = MONTHS[0];
+  viewMode = 'month';
+  listFilter = 'todas';
+  searchTerm = '';
+  render();
 }
 
 function renderSidebar() {
@@ -1261,11 +1306,11 @@ function saveItem() {
 }
 
 function exportData() {
-  const blob = new Blob([JSON.stringify(window.data, null, 2)], {type:'application/json'});
+  const blob = new Blob([JSON.stringify(window.allData, null, 2)], {type:'application/json'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `backup_contas_${APP_YEAR}.json`;
+  a.download = 'backup_minhas_contas_2026_2027.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
   showToast('Backup exportado.');
@@ -1277,9 +1322,9 @@ async function importData(event) {
   if (!file) return;
   try {
     const parsed = JSON.parse(await file.text());
-    if (!parsed || typeof parsed !== 'object' || !MONTHS.some(month => month in parsed)) throw new Error('Formato inválido');
+    if (!parsed || typeof parsed !== 'object' || !('2026' in parsed || '2027' in parsed || MONTHS.some(month => month in parsed))) throw new Error('Formato inválido');
     if (!confirm('Restaurar este backup? Os dados atuais serão substituídos.')) return;
-    window.data = window.normalizeData(parsed);
+    useData(parsed);
     listFilter = 'todas';
     searchTerm = '';
     save();
